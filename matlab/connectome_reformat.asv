@@ -1,0 +1,77 @@
+
+MOUNT_PATH = '/panfs/accrepfs.vampire/home/sardarn/test2';
+SUBJ_PATH = fullfile(MOUNT_PATH, 'BIDS', 'UKBB');
+LABELS_DIR = '/data1/rubinov_lab/brain_genomics/bin/mrtrix3/share/mrtrix3/labelconvert';
+
+% Load and sort FS labels using the separate function
+lut_file = fullfile(LABELS_DIR, 'fs_default.txt');
+
+
+% Call the function with sorting enabled
+Sort = true;
+[name_lr, fullname_labels, ord] = load_fs_labels(lut_file, Sort);
+n= size(name_lr, 1);
+
+% Remove hemisphere-specific prefixes and average left and right regions
+name_ext = extractAfter(name_lr, ".");
+name_avg = name_ext(1:n/2);
+
+% Remove prefixes such as 'Right-', 'Left-', 'ctx-lh-', and 'ctx-rh-' from the first n/2 labels
+for j = 1:n/2
+    name_avg(j) = regexprep(name_avg(j), {'Right-', 'Left-', 'ctx-lh-', 'ctx-rh-'}, '');
+end
+
+
+
+% Loop through all subject directories
+subjects_dir = dir(fullfile(SUBJ_PATH, 'derivatives', 'sub-*'));
+
+
+for s = 1:length(subjects_dir)
+    subj_dir = fullfile(subjects_dir(s).folder, subjects_dir(s).name);
+    connectome_dir = fullfile(subj_dir, 'ConnectomeSpecialDKT');
+    
+    % Check if the directory exists
+    if ~isfolder(connectome_dir)
+        fprintf('Directory %s does not exist. Skipping...\n', connectome_dir);
+        continue;
+    end
+    
+    % Find all CSV files in the directory
+    csv_files = dir(fullfile(connectome_dir, 'CONNECTOME_*.csv'));
+
+    for c = 1:length(csv_files)
+        % Load the CSV file
+        connectome_file = fullfile(csv_files(c).folder, csv_files(c).name);
+        W = readmatrix(connectome_file);
+
+        % Sort and reorder based on the label table
+        W_ord = W(ord, ord);
+        n = size(W_ord, 1);
+
+        % Average left and right hemisphere
+        W_new = cat(3, W_ord(1:n/2, 1:n/2), W_ord(n/2+1:end, n/2+1:end));
+        W_new = mean(W_new, 3, "omitnan");
+
+        % Save the new matrix with "LRavg" in the filename
+        [~, file_name, file_ext] = fileparts(connectome_file);
+        new_file_name = fullfile(csv_files(c).folder, strcat(file_name, '_LRavg', file_ext));
+        writematrix(W_new, new_file_name);
+
+         % Now, create the label file name and save the labels as .txt
+         label_file_name = fullfile(csv_files(i).folder, strcat(file_name, '_LRavg_labels.txt'));
+        
+         % Open the file and write the labels (sorted_labels and fullname_labels)
+        fid = fopen(label_file_name, 'w');
+        
+        fprintf(fid, 'Sorted Labels:\n');
+        for j = 1:length(sorted_labels)
+            fprintf(fid, '%s - %s\n', sorted_labels{j}, fullname_labels{j});
+        end
+        
+        fclose(fid);  % Close the file after writing
+        
+        
+        fprintf('Processed and saved new connectome: %s\n', new_file_name);
+    end
+end
